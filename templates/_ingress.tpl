@@ -10,8 +10,7 @@ middlewares, annotations, path, pathType, serviceName, servicePort}]}
 Per entry:
   preset   entry.preset, else global.baseSettings.ingress.defaultPreset.
   host     entry.host (a full FQDN) or entry.subdomain + "." + preset suffix,
-           never both. The primary alone falls back to global.ingress.host /
-           global.ingress.subdomain (same exclusivity).
+           never both.
   class    entry.className, else the preset's className.
   issuer   entry.tls.clusterIssuer, else the preset's issuer.
   middlew. the preset's middlewares (unless traefik.disableDefaultMiddlewares),
@@ -31,7 +30,6 @@ value renders as a placeholder naming it (see ju-common.ingress.presetValue).
 {{- $bsIngress := $bs.ingress | default dict -}}
 {{- $presets := $bsIngress.presets | default dict -}}
 {{- $redirect := dig "traefik" "httpsRedirectMiddleware" "" $bs -}}
-{{- $globalIngress := .Values.global.ingress | default dict -}}
 {{- $primary := .Values.ingress | default dict -}}
 {{- $baseName := include "ju-common.ingressName" . -}}
 
@@ -54,8 +52,7 @@ value renders as a placeholder naming it (see ju-common.ingress.presetValue).
 {{- range $r := $raw -}}
   {{- $key := index $r 0 -}}
   {{- $e := index $r 1 -}}
-  {{- $isPrimary := eq $key "internal" -}}
-  {{- $where := ternary "ingress" (printf "extraIngresses.%s" $key) $isPrimary -}}
+  {{- $where := ternary "ingress" (printf "extraIngresses.%s" $key) (eq $key "internal") -}}
 
   {{- /* preset */ -}}
   {{- $presetName := $e.preset | default $bsIngress.defaultPreset | default "" -}}
@@ -71,13 +68,6 @@ value renders as a placeholder naming it (see ju-common.ingress.presetValue).
   {{- end -}}
   {{- $host := $e.host | default "" -}}
   {{- $subdomain := $e.subdomain | default "" -}}
-  {{- if and $isPrimary (not (or $host $subdomain)) -}}
-    {{- if and $globalIngress.host $globalIngress.subdomain -}}
-      {{- fail "global.ingress: set either host or subdomain, not both" -}}
-    {{- end -}}
-    {{- $host = $globalIngress.host | default "" -}}
-    {{- $subdomain = $globalIngress.subdomain | default "" -}}
-  {{- end -}}
   {{- if $subdomain -}}
     {{- $suffix := include "ju-common.ingress.presetValue" (merge (dict "field" "suffix" "value" $preset.suffix
           "msg" (printf "%s: ingress preset %q has no suffix, so subdomain %q cannot become a host" $where $presetName $subdomain)) $fact) -}}

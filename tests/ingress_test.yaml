@@ -168,42 +168,6 @@ tests:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
           value: special
 
-  # --- global host -----------------------------------------------------------
-
-  - it: global.ingress.subdomain is used when the chart sets no host
-    set:
-      global.ingress.subdomain: umbrella
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: umbrella.in.example.test
-
-  - it: global.ingress.host is used when the chart sets no host
-    set:
-      global.ingress.host: umbrella.example.org
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: umbrella.example.org
-
-  - it: the chart's own subdomain beats the global host
-    set:
-      ingress.subdomain: app
-      global.ingress.host: umbrella.example.org
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: app.in.example.test
-
-  - it: the chart's own host beats the global subdomain
-    set:
-      ingress.host: app.example.org
-      global.ingress.subdomain: umbrella
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: app.example.org
-
   # --- failures --------------------------------------------------------------
 
   - it: fails when both host and subdomain are set
@@ -213,14 +177,6 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "ingress: set either host .* or subdomain, not both"
-
-  - it: fails when global host and global subdomain are both set and used
-    set:
-      global.ingress.subdomain: umbrella
-      global.ingress.host: umbrella.example.org
-    asserts:
-      - failedTemplate:
-          errorPattern: "global.ingress: set either host or subdomain, not both"
 
   - it: fails when there is no host at all
     asserts:
@@ -535,9 +491,9 @@ tests:
           path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
           value: traefik-common-https-redirect@kubernetescrd
 
-  - it: extras do not inherit the global host
+  - it: fails when an extra has no host
     set:
-      global.ingress.subdomain: umbrella
+      ingress.subdomain: app
       extraIngresses:
         external: {}
     asserts:

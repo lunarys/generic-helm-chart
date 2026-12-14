@@ -1,6 +1,4 @@
 global:
-  ingress:
-    host: "localhost"
   baseSettings:
     ingress:
       defaultPreset: local

@@ -2,15 +2,6 @@
 imagePullSecrets: []
 
 global:
-  ingress:
-    # -- Full FQDN shared by every subchart (umbrella charts with several
-    # subcharts behind one host). A chart's own ingress.host / ingress.subdomain
-    # wins. Mutually exclusive with global.ingress.subdomain.
-    host: ""
-    # -- Like global.ingress.host, but as a subdomain: becomes
-    # <subdomain>.<preset suffix>.
-    subdomain: ""
-
   deployment:
     # -- Globally set policy for auto-restart if an ESecret used in deployments is changed.
     # May be overwritten by the non-global `autoRestartOnSecretChange` setting.
@@ -205,7 +196,7 @@ ingress:
 #
 # Every key of `ingress` above applies (except `enabled`, which defaults to
 # true here). path, pathType, serviceName and servicePort default to the
-# primary's; annotations are not inherited, and neither is global.ingress.*.
+# primary's; annotations are not inherited.
 #
 #   extraIngresses:
 #     external:
