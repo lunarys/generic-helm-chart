@@ -2,12 +2,6 @@
 imagePullSecrets: []
 
 global:
-  deployment:
-    # -- Globally set policy for auto-restart if an ESecret used in deployments is changed.
-    # May be overwritten by the non-global `autoRestartOnSecretChange` setting.
-    # @default -- false
-    autoRestartOnSecretChange: ""
-
   # -- Name override that may be used by subcharts, too.
   nameOverride: ""
 
@@ -375,13 +369,6 @@ prometheus:
   # @default -- `service.targetPort`
   port: ""
   
-
-deployment:
-  # -- Enable auto-restart of the deployment whenever secrets from 1password are changed.
-  # The ESecret operator gracefully restarts the deployment by updating an annotation on the Pod template.
-  # @default -- false
-  autoRestartOnSecretChange: ""
-
 
 # -- Possibility to specific configuration files or env variables.
 config:
