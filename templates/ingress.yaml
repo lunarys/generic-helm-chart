@@ -1,89 +1,43 @@
-{{- if .Values.ingress.enabled }}
-{{- $ingressName := include "ju-common.ingressName" . }}
-{{- $internalHost := include "ju-common.ingress.internalHost" . }}
-{{- $traefikBaseSettings := .Values.global.baseSettings.traefik | default dict }}
+{{- /*
+  One Ingress per entry of ju-common.ingress.entries: the primary `ingress`
+  (<name>-internal) and each `extraIngresses.<key>` (<name>-<key>). All host,
+  preset and validation logic lives in that helper; this only prints.
+*/ -}}
+{{- range $e := (include "ju-common.ingress.entries" . | fromYaml).entries }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ $ingressName }}-internal
+  name: {{ $e.name }}
   annotations:
-    {{- $internalMiddlewares := include "ju-common.traefik.computeMiddlewares" (dict "defaultMiddlewares" $traefikBaseSettings.internalDefaultMiddlewares "traefikConfig" .Values.ingress.traefik "tlsEnabled" .Values.ingress.tls.enabled "httpsRedirectMiddleware" $traefikBaseSettings.httpsRedirectMiddleware) }}
-    {{- if $internalMiddlewares }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ $internalMiddlewares | quote }}
+    {{- if $e.middlewares }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ $e.middlewares | quote }}
     {{- end }}
-    {{- if .Values.ingress.tls.enabled }}
-    cert-manager.io/cluster-issuer: {{ include "ju-common.tls.internalClusterIssuer" . | quote }}
+    {{- if $e.tlsEnabled }}
+    cert-manager.io/cluster-issuer: {{ $e.issuer | quote }}
     {{- end }}
-    {{- with .Values.ingress.annotations -}}
-    {{-   toYaml . | nindent 4 }}
+    {{- with $e.annotations }}
+    {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
-  {{- $internalClassName := coalesce .Values.ingress.className (dig "ingress" "internalClassName" "" (.Values.global.baseSettings | default dict)) }}
-  {{- if $internalClassName }}
-  ingressClassName: {{ $internalClassName }}
+  {{- if $e.className }}
+  ingressClassName: {{ $e.className }}
   {{- end }}
-  {{- if .Values.ingress.tls.enabled }}
+  {{- if $e.tlsEnabled }}
   tls:
     - hosts:
-        - {{ $internalHost }}
-      secretName: {{ $ingressName }}-internal-cert
+        - {{ $e.host | quote }}
+      secretName: {{ $e.name }}-cert
   {{- end }}
   rules:
-    - host: {{ $internalHost }}
+    - host: {{ $e.host | quote }}
       http:
         paths:
           - backend:
               service:
-                name: {{ .Values.ingress.serviceName | default (include "ju-common.serviceName" .)  }}
+                name: {{ $e.serviceName }}
                 port:
-                  number: {{ .Values.ingress.servicePort | default .Values.service.port }}
-            path: {{ .Values.ingress.path }}
-            pathType: {{ .Values.ingress.pathType }}
-{{- if .Values.ingress.external.enabled }}
-  {{- if not .Values.ingress.external.host }}
-    {{- fail "ingress.external.host must be set when ingress.external.enabled is true" }}
-  {{- end }}
-  {{- if eq .Values.ingress.external.host $internalHost }}
-    {{- fail "ingress.external.host must differ from the internal host (ingress.host)" }}
-  {{- end }}
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: {{ $ingressName }}-external
-  annotations:
-    {{- $externalMiddlewares := include "ju-common.traefik.computeMiddlewares" (dict "defaultMiddlewares" $traefikBaseSettings.externalDefaultMiddlewares "traefikConfig" .Values.ingress.external.traefik "tlsEnabled" .Values.ingress.external.tls.enabled "httpsRedirectMiddleware" $traefikBaseSettings.httpsRedirectMiddleware) }}
-    {{- if $externalMiddlewares }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ $externalMiddlewares | quote }}
-    {{- end }}
-    {{- if .Values.ingress.external.tls.enabled }}
-    cert-manager.io/cluster-issuer: {{ include "ju-common.tls.externalClusterIssuer" . | quote }}
-    {{- end }}
-    {{- with .Values.ingress.external.annotations -}}
-    {{-   toYaml . | nindent 4 }}
-    {{- end }}
-spec:
-  {{- $externalClassName := coalesce .Values.ingress.external.className (dig "ingress" "externalClassName" "" (.Values.global.baseSettings | default dict)) }}
-  {{- if $externalClassName }}
-  ingressClassName: {{ $externalClassName }}
-  {{- end }}
-  {{- if .Values.ingress.external.tls.enabled }}
-  tls:
-    - hosts:
-        - {{ .Values.ingress.external.host }}
-      secretName: {{ $ingressName }}-external-cert
-  {{- end }}
-  rules:
-    - host: {{ .Values.ingress.external.host }}
-      http:
-        paths:
-          - backend:
-              service:
-                name: {{ .Values.ingress.serviceName | default (include "ju-common.serviceName" .)  }}
-                port:
-                  number: {{ .Values.ingress.servicePort | default .Values.service.port }}
-            path: {{ .Values.ingress.path }}
-            pathType: {{ .Values.ingress.pathType }}
-{{- end }}
+                  number: {{ $e.servicePort }}
+            path: {{ $e.path }}
+            pathType: {{ $e.pathType }}
 {{- end }}

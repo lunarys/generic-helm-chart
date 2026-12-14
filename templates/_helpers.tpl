@@ -1,33 +1,4 @@
 {{/*
-Compute the final Traefik middleware annotation value.
-Call with a dict: "defaultMiddlewares" <string|list> "traefikConfig" <map>
-  "tlsEnabled" <bool> "httpsRedirectMiddleware" <string>
-Order: defaultMiddlewares, httpsRedirectMiddleware (when TLS+httpsRedirect), chart middlewares
-Both defaultMiddlewares and traefikConfig.middlewares accept a comma-separated string or a list.
-*/}}
-{{- define "ju-common.traefik.computeMiddlewares" -}}
-{{- $traefikConfig := .traefikConfig | default dict }}
-{{- $middlewareParts := list }}
-{{- if not $traefikConfig.disableDefaultMiddlewares }}
-  {{- if kindIs "slice" .defaultMiddlewares }}
-    {{- $middlewareParts = concat $middlewareParts .defaultMiddlewares }}
-  {{- else if .defaultMiddlewares }}
-    {{- $middlewareParts = append $middlewareParts .defaultMiddlewares }}
-  {{- end }}
-{{- end }}
-{{- if and .tlsEnabled $traefikConfig.httpsRedirect .httpsRedirectMiddleware }}
-  {{- $middlewareParts = append $middlewareParts .httpsRedirectMiddleware }}
-{{- end }}
-{{- if kindIs "slice" $traefikConfig.middlewares }}
-  {{- $middlewareParts = concat $middlewareParts $traefikConfig.middlewares }}
-{{- else if $traefikConfig.middlewares }}
-  {{- $middlewareParts = append $middlewareParts $traefikConfig.middlewares }}
-{{- end }}
-{{- join "," $middlewareParts }}
-{{- end }}
-
-
-{{/*
 LB-IPAM service helpers — intent-based LoadBalancer IP exposure.
 An app author sets only loadBalancerIPs (or the deprecated externalIPs alias); these
 helpers derive the Cilium LB-IPAM plumbing. Each helper takes a dict:
@@ -198,73 +169,6 @@ allocateLoadBalancerNodePorts: false
 {{- end -}}
 {{- end -}}
 
-
-{{/*
-Resolve cert-manager ClusterIssuer for the internal ingress.
-Resolution order: ingress.tls.clusterIssuer
-  → global.baseSettings.tls.internalClusterIssuer → global.baseSettings.tls.clusterIssuer
-*/}}
-{{- define "ju-common.tls.internalClusterIssuer" -}}
-{{- $bs := (.Values.global.baseSettings | default dict) }}
-{{- $bsTls := (get $bs "tls" | default dict) }}
-{{- coalesce .Values.ingress.tls.clusterIssuer (get $bsTls "internalClusterIssuer") (get $bsTls "clusterIssuer") }}
-{{- end }}
-
-{{/*
-Resolve cert-manager ClusterIssuer for the external ingress.
-Resolution order: ingress.external.tls.clusterIssuer
-  → global.baseSettings.tls.externalClusterIssuer → global.baseSettings.tls.clusterIssuer
-*/}}
-{{- define "ju-common.tls.externalClusterIssuer" -}}
-{{- $bs := (.Values.global.baseSettings | default dict) }}
-{{- $bsTls := (get $bs "tls" | default dict) }}
-{{- $extTls := (.Values.ingress.external.tls | default dict) }}
-{{- coalesce (get $extTls "clusterIssuer") (get $bsTls "externalClusterIssuer") (get $bsTls "clusterIssuer") }}
-{{- end }}
-
-{{/*
-Ingress external host
-*/}}
-{{- define "ju-common.ingress.externalHost" -}}
-{{- .Values.ingress.external.host -}}
-{{- end }}
-
-{{/*
-Ingress internal host
-*/}}
-{{- define "ju-common.ingress.internalHost" -}}
-{{- coalesce .Values.ingress.host .Values.global.ingress.host -}}
-{{- end }}
-
-{{/*
-Create default ingress host depending on global values
-*/}}
-{{- define "ju-common.ingressHost" -}}
-{{- if (and .Values.ingress .Values.ingress.host) -}}
-{{ .Values.ingress.host }}
-{{- else if (and .Values.global.ingress .Values.global.ingress.host) -}}
-{{ .Values.global.ingress.host }}
-{{- else if (and (.Values.global.subDomain) (.Values.global.clusterUrl)) -}}
-{{ .Values.global.subDomain }}.{{ .Values.global.clusterUrl }}
-{{- else -}}
-{{- fail "No valid ingress host is set. Please set ingress.host, global.ingress.host, or make sure that global.subDomain and global.clusterUrl are set properly via the deploy-pipeline in ArgoCD" }}
-{{- end }}
-{{- end }}
-
-{{/*
-Ingress path helper
-*/}}
-{{- define "ju-common.ingressPath" -}}
-  {{- if not .Values.ingress.path -}}
-    /
-  {{- else -}}
-    /{{ trimAll "/" .Values.ingress.path }}
-  {{- end -}}
-{{- end }}
-
-{{- define "ju-common.ingressName" -}}
-{{ .Values.ingress.name | default (include "ju-common.fullname" .) }}
-{{- end -}}
 
 {{/*
 Source of truth for the service name

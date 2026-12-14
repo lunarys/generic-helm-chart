@@ -1,6 +1,12 @@
 global:
   ingress:
     host: "localhost"
+  baseSettings:
+    ingress:
+      defaultPreset: local
+      presets:
+        local:
+          className: ""
 
 image:
   registry: ""
@@ -41,6 +47,8 @@ ingress:
   enabled: true
   path: "wedding"
   host: "localhost"
+  tls:
+    enabled: false
   annotations:
     nginx.ingress.kubernetes.io/custom-http-errors: '404,415'
 

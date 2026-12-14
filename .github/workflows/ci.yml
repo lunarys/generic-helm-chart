@@ -59,7 +59,11 @@ jobs:
       - name: Template Helm chart (dry-run)
         run: |
           cd "${{ matrix.chart.path }}"
-          helm template test-release . --debug --dry-run
+          # ci/*-values.yaml, if a chart has them: values a default render
+          # needs, e.g. generic-service's ingress preset.
+          args=()
+          for f in ci/*-values.yaml; do [ -f "$f" ] && args+=(-f "$f"); done
+          helm template test-release . --debug --dry-run "${args[@]}"
 
       - name: Install helm unittest plugin
         run: |

@@ -3,18 +3,35 @@ suite: Ingress rendering
 templates:
   - templates/ingress.yaml
 
+# A neutral preset set, standing in for what the central (overlay) values
+# provide in a real deployment.
 set:
   service:
     name: "my-backend"
     port: 8080
+  global:
+    baseSettings:
+      ingress:
+        defaultPreset: internal
+        presets:
+          internal:
+            suffix: in.example.test
+            issuer: internal-issuer
+            className: traefik
+          external:
+            suffix: example.test
+            issuer: public-issuer
+            className: traefik-external
+            middlewares: "edge-ratelimit@kubernetescrd"
+          bare:
+            className: traefik
 
 tests:
-  - it: should render an internal Ingress resource when enabled
-    templates:
-      - templates/ingress.yaml
+  # --- primary ingress -------------------------------------------------------
+
+  - it: renders the primary ingress from subdomain and the default preset
     set:
-      ingress.enabled: true
-      ingress.host: test.example.com
+      ingress.subdomain: app
     asserts:
       - hasDocuments:
           count: 1
@@ -25,325 +42,25 @@ tests:
           value: RELEASE-NAME-internal
       - equal:
           path: spec.rules[0].host
-          value: test.example.com
+          value: app.in.example.test
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: internal-issuer
+      - equal:
+          path: spec.tls[0].hosts[0]
+          value: app.in.example.test
+      - equal:
+          path: spec.tls[0].secretName
+          value: RELEASE-NAME-internal-cert
       - equal:
           path: spec.rules[0].http.paths[0].backend.service.name
           value: my-backend
       - equal:
           path: spec.rules[0].http.paths[0].backend.service.port.number
           value: 8080
-
-  - it: should not render ingress when disabled
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: false
-    asserts:
-      - hasDocuments:
-          count: 0
-
-  - it: should set internal ingressClassName from ingress.className
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.className: "custom"
-      ingress.host: test.example.com
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: spec.ingressClassName
-          value: custom
-
-  - it: should set internal ingressClassName from global.baseSettings.ingress.internalClassName
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-      global.baseSettings.ingress.internalClassName: "custom"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: spec.ingressClassName
-          value: custom
-
-  - it: should prefer ingress.className over global.baseSettings.ingress.internalClassName
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.className: "override"
-      ingress.host: test.example.com
-      global.baseSettings.ingress.internalClassName: "default"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: spec.ingressClassName
-          value: override
-
-  - it: should use default internalClassName when ingress.className is not set
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: spec.ingressClassName
-          value: traefik
-
-  - it: should set external ingressClassName from ingress.external.className
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.className: "custom-external"
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: spec.ingressClassName
-          value: custom-external
-
-  - it: should set external ingressClassName from global.baseSettings.ingress.externalClassName
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      global.baseSettings.ingress.externalClassName: "custom-external"
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: spec.ingressClassName
-          value: custom-external
-
-  - it: should not bleed ingress.className to external ingress
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.className: "custom-internal"
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: spec.ingressClassName
-          value: custom-internal
-      - documentIndex: 1
-        equal:
-          path: spec.ingressClassName
-          value: traefik-external
-
-  - it: should use default externalClassName when ingress.external.className is not set
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: spec.ingressClassName
-          value: traefik-external
-
-  - it: should use service port when explicit servicePort not specified
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-    asserts:
-      - equal:
-          path: spec.rules[0].http.paths[0].backend.service.port.number
-          value: 8080
-
-  - it: should render two documents when external is enabled
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-    asserts:
-      - hasDocuments:
-          count: 2
-      - documentIndex: 0
-        equal:
-          path: spec.rules[0].host
-          value: internal.example.com
-      - documentIndex: 1
-        equal:
-          path: spec.rules[0].host
-          value: external.example.com
-
-  - it: should configure path and pathType
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      service.name: test-service
-      service.port: 8080
-      ingress.host: test.example.com
-      ingress.path: "/api"
-      ingress.pathType: "Exact"
-    asserts:
-      - equal:
-          path: spec.rules[0].http.paths[0].path
-          value: /api
-      - equal:
-          path: spec.rules[0].http.paths[0].pathType
-          value: Exact
-
-  - it: should add custom annotations to internal ingress
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      service.name: test-service
-      service.port: 8080
-      ingress.host: test.example.com
-      ingress.annotations:
-        custom.annotation/test: "value"
-        another.annotation: "another-value"
-    asserts:
-      - equal:
-          path: metadata.annotations["custom.annotation/test"]
-          value: value
-      - equal:
-          path: metadata.annotations["another.annotation"]
-          value: another-value
-
-  - it: should not set middleware annotation by default when TLS and httpsRedirect are both off
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.httpsRedirect: false
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: false
-      ingress.external.traefik.httpsRedirect: false
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-      - documentIndex: 1
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: should set middleware on internal ingress only
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.middlewares: "internal-middleware@kubernetescrd"
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: false
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "internal-middleware@kubernetescrd"
-      - documentIndex: 1
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: should set middleware on external ingress only
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: false
-      ingress.external.traefik.middlewares: "external-middleware@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "external-middleware@kubernetescrd"
-
-  - it: should create external ingress with correct service on both ingresses
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      service.name: test-service
-      service.port: 8080
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-    asserts:
-      - hasDocuments:
-          count: 2
-      - documentIndex: 0
-        equal:
-          path: spec.rules[0].host
-          value: internal.example.com
-      - documentIndex: 1
-        equal:
-          path: spec.rules[0].host
-          value: external.example.com
-      - documentIndex: 0
-        equal:
-          path: spec.rules[0].http.paths[0].backend.service.name
-          value: test-service
-      - documentIndex: 1
-        equal:
-          path: spec.rules[0].http.paths[0].backend.service.name
-          value: test-service
-
-  - it: should use global ingress host when local host not set
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      service.name: test-service
-      service.port: 8080
-      global.ingress.host: global.example.com
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: global.example.com
-
-  - it: should prefer local host over global host
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      service.name: test-service
-      service.port: 8080
-      ingress.host: local.example.com
-      global.ingress.host: global.example.com
-    asserts:
-      - equal:
-          path: spec.rules[0].host
-          value: local.example.com
-
-  - it: should use default ingress.path and ingress.pathType if not set
-    set:
-      ingress.enabled: true
-    asserts:
       - equal:
           path: spec.rules[0].http.paths[0].path
           value: /
@@ -351,436 +68,523 @@ tests:
           path: spec.rules[0].http.paths[0].pathType
           value: Prefix
 
-  # External ingress validation
-
-  - it: should fail when external.enabled is true and external.host is empty
+  - it: renders nothing when the primary is disabled and there are no extras
     set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: ""
+      ingress.enabled: false
     asserts:
-      - failedTemplate:
-          errorMessage: "ingress.external.host must be set when ingress.external.enabled is true"
+      - hasDocuments:
+          count: 0
 
-  - it: should fail when external.host equals internal host
+  - it: an explicit preset wins over defaultPreset
     set:
-      ingress.enabled: true
-      ingress.host: same.example.com
-      ingress.external.enabled: true
-      ingress.external.host: same.example.com
+      ingress.subdomain: app
+      ingress.preset: external
     asserts:
-      - failedTemplate:
-          errorMessage: "ingress.external.host must differ from the internal host (ingress.host)"
+      - equal:
+          path: spec.rules[0].host
+          value: app.example.test
+      - equal:
+          path: spec.ingressClassName
+          value: traefik-external
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: public-issuer
 
-  # External ingress annotations
-
-  - it: ingress.external.annotations should appear only on the external ingress
+  - it: host is used verbatim, still taking class and issuer from the preset
     set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.annotations:
-        external.annotation: "external-value"
+      ingress.host: foreign.example.org
+      ingress.preset: external
     asserts:
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["external.annotation"]
-          value: external-value
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["external.annotation"]
+      - equal:
+          path: spec.rules[0].host
+          value: foreign.example.org
+      - equal:
+          path: spec.ingressClassName
+          value: traefik-external
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: public-issuer
 
-  - it: ingress.annotations should not leak into the external ingress
+  - it: ingress.name replaces the base of every ingress and certificate name
     set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
+      ingress.subdomain: app
+      ingress.name: custom
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-internal
+      - equal:
+          path: spec.tls[0].secretName
+          value: custom-internal-cert
+
+  - it: path, pathType, serviceName and servicePort can be overridden
+    set:
+      ingress.subdomain: app
+      ingress.path: /api
+      ingress.pathType: Exact
+      ingress.serviceName: other
+      ingress.servicePort: 9000
+    asserts:
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /api
+      - equal:
+          path: spec.rules[0].http.paths[0].pathType
+          value: Exact
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.name
+          value: other
+      - equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 9000
+
+  - it: custom annotations are added
+    set:
+      ingress.subdomain: app
       ingress.annotations:
-        internal.annotation: "internal-value"
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
+        some.io/key: value
     asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["internal.annotation"]
-          value: internal-value
-      - documentIndex: 1
-        notExists:
-          path: metadata.annotations["internal.annotation"]
+      - equal:
+          path: metadata.annotations["some.io/key"]
+          value: value
 
-  # TLS tests — internal and external are fully independent
+  # --- overrides of preset values --------------------------------------------
 
-  - it: should not add TLS when disabled
-    templates:
-      - templates/ingress.yaml
+  - it: ingress.className overrides the preset's className
     set:
-      ingress.enabled: true
-      ingress.host: test.example.com
+      ingress.subdomain: app
+      ingress.className: custom
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: custom
+
+  - it: ingress.tls.clusterIssuer overrides the preset's issuer
+    set:
+      ingress.subdomain: app
+      ingress.tls.clusterIssuer: special
+    asserts:
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: special
+
+  # --- global host -----------------------------------------------------------
+
+  - it: global.ingress.subdomain is used when the chart sets no host
+    set:
+      global.ingress.subdomain: umbrella
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: umbrella.in.example.test
+
+  - it: global.ingress.host is used when the chart sets no host
+    set:
+      global.ingress.host: umbrella.example.org
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: umbrella.example.org
+
+  - it: the chart's own subdomain beats the global host
+    set:
+      ingress.subdomain: app
+      global.ingress.host: umbrella.example.org
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: app.in.example.test
+
+  - it: the chart's own host beats the global subdomain
+    set:
+      ingress.host: app.example.org
+      global.ingress.subdomain: umbrella
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: app.example.org
+
+  # --- failures --------------------------------------------------------------
+
+  - it: fails when both host and subdomain are set
+    set:
+      ingress.subdomain: app
+      ingress.host: app.example.org
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingress: set either host .* or subdomain, not both"
+
+  - it: fails when global host and global subdomain are both set and used
+    set:
+      global.ingress.subdomain: umbrella
+      global.ingress.host: umbrella.example.org
+    asserts:
+      - failedTemplate:
+          errorPattern: "global.ingress: set either host or subdomain, not both"
+
+  - it: fails when there is no host at all
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingress: no host. Set ingress.subdomain"
+
+  - it: fails when no preset can be resolved
+    set:
+      ingress.subdomain: app
+      global.baseSettings.ingress.defaultPreset: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress: ingress preset "" not found .*Set ingress.preset, or global.baseSettings.ingress.defaultPreset'
+
+  - it: fails on an unknown preset, listing the known ones
+    set:
+      ingress.subdomain: app
+      ingress.preset: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress: ingress preset "nope" not found \(known: \[bare external internal\]\)'
+
+  - it: fails when the preset has no suffix for a subdomain
+    set:
+      ingress.subdomain: app
+      ingress.preset: bare
+    asserts:
+      - failedTemplate:
+          errorPattern: 'ingress: ingress preset "bare" has no suffix, so subdomain "app" cannot become a host'
+
+  - it: a preset without suffix still works with a full host
+    set:
+      ingress.host: app.example.org
+      ingress.preset: bare
+      ingress.tls.enabled: false
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: app.example.org
+
+  - it: fails when TLS is on and nothing supplies an issuer
+    set:
+      ingress.host: app.example.org
+      ingress.preset: bare
+    asserts:
+      - failedTemplate:
+          errorPattern: 'TLS is enabled but neither ingress.tls.clusterIssuer nor preset "bare" sets an issuer'
+
+  # --- preview (global.baseSettings.preview) ---------------------------------
+
+  - it: preview renders placeholders for a preset that cannot be resolved
+    set:
+      ingress.subdomain: app
+      global.baseSettings.preview: true
+      global.baseSettings.ingress.defaultPreset: ""
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: "app.<preview:global.baseSettings.ingress.presets.[defaultPreset].suffix>"
+      - equal:
+          path: spec.tls[0].hosts[0]
+          value: "app.<preview:global.baseSettings.ingress.presets.[defaultPreset].suffix>"
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: "<preview:global.baseSettings.ingress.presets.[defaultPreset].issuer>"
+      - notExists:
+          path: spec.ingressClassName
+
+  - it: preview names an unknown preset in its placeholders
+    set:
+      ingress.subdomain: app
+      ingress.preset: nope
+      global.baseSettings.preview: true
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: "app.<preview:global.baseSettings.ingress.presets.nope.suffix>"
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: "<preview:global.baseSettings.ingress.presets.nope.issuer>"
+
+  - it: preview fills only what a known preset lacks
+    set:
+      ingress.subdomain: app
+      ingress.preset: bare
+      global.baseSettings.preview: true
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: "app.<preview:global.baseSettings.ingress.presets.bare.suffix>"
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
+
+  - it: preview leaves a resolvable preset untouched
+    set:
+      ingress.subdomain: app
+      global.baseSettings.preview: true
+    asserts:
+      - equal:
+          path: spec.rules[0].host
+          value: app.in.example.test
+      - equal:
+          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: internal-issuer
+
+  - it: preview still fails when both host and subdomain are set
+    set:
+      ingress.subdomain: app
+      ingress.host: app.example.org
+      global.baseSettings.preview: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingress: set either host .* or subdomain, not both"
+
+  - it: preview still fails when there is no host
+    set:
+      global.baseSettings.preview: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingress: no host"
+
+  - it: preview still rejects extraIngresses.internal
+    set:
+      ingress.subdomain: app
+      global.baseSettings.preview: true
+      extraIngresses:
+        internal:
+          subdomain: other
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraIngresses.internal is reserved"
+
+  # --- TLS and middlewares ---------------------------------------------------
+
+  - it: TLS off removes the tls block, the issuer and the https redirect
+    set:
+      ingress.subdomain: app
       ingress.tls.enabled: false
     asserts:
       - notExists:
           path: spec.tls
       - notExists:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
+      - notExists:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
 
-  - it: should add TLS to internal ingress when ingress.tls.enabled
-    templates:
-      - templates/ingress.yaml
+  - it: adds the https redirect by default when TLS is on
     set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-      ingress.tls.enabled: true
-      ingress.tls.clusterIssuer: "letsencrypt-prod"
+      ingress.subdomain: app
     asserts:
       - equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "letsencrypt-prod"
-      - equal:
-          path: spec.tls[0].hosts[0]
-          value: test.example.com
-      - equal:
-          path: spec.tls[0].secretName
-          value: RELEASE-NAME-internal-cert
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: traefik-common-https-redirect@kubernetescrd
 
-  - it: should not add TLS to external ingress when only ingress.tls.enabled is set
-    templates:
-      - templates/ingress.yaml
+  - it: httpsRedirect false drops the redirect
     set:
-      ingress.enabled: true
-      ingress.tls.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: false
+      ingress.subdomain: app
+      ingress.traefik.httpsRedirect: false
     asserts:
-      - documentIndex: 1
-        notExists:
-          path: spec.tls
-      - documentIndex: 1
-        notExists:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
+      - notExists:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
 
-  - it: should add TLS to external ingress when ingress.external.tls.enabled
-    templates:
-      - templates/ingress.yaml
+  - it: a custom redirect middleware name is used
     set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: true
-      ingress.external.tls.clusterIssuer: "letsencrypt-prod"
+      ingress.subdomain: app
+      global.baseSettings.traefik.httpsRedirectMiddleware: my-redirect@kubernetescrd
     asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: my-redirect@kubernetescrd
+
+  - it: joins preset middlewares, redirect and chart middlewares in that order
+    set:
+      ingress.subdomain: app
+      ingress.preset: external
+      ingress.traefik.middlewares: app-auth@kubernetescrd
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: edge-ratelimit@kubernetescrd,traefik-common-https-redirect@kubernetescrd,app-auth@kubernetescrd
+
+  - it: accepts middlewares as lists, in the preset and in the chart
+    set:
+      ingress.subdomain: app
+      ingress.preset: external
+      ingress.tls.enabled: false
+      global.baseSettings.ingress.presets.external.middlewares:
+        - a@kubernetescrd
+        - b@kubernetescrd
+      ingress.traefik.middlewares:
+        - c@kubernetescrd
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: a@kubernetescrd,b@kubernetescrd,c@kubernetescrd
+
+  - it: disableDefaultMiddlewares drops the preset's middlewares only
+    set:
+      ingress.subdomain: app
+      ingress.preset: external
+      ingress.traefik.disableDefaultMiddlewares: true
+      ingress.traefik.middlewares: app-auth@kubernetescrd
+    asserts:
+      - equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: traefik-common-https-redirect@kubernetescrd,app-auth@kubernetescrd
+
+  # --- extraIngresses --------------------------------------------------------
+
+  - it: renders an extra ingress with its own name, preset and certificate
+    set:
+      ingress.subdomain: app
+      extraIngresses:
+        external:
+          preset: external
+          subdomain: app
+    asserts:
+      - hasDocuments:
+          count: 2
       - documentIndex: 1
         equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "letsencrypt-prod"
+          path: metadata.name
+          value: RELEASE-NAME-external
       - documentIndex: 1
         equal:
-          path: spec.tls[0].hosts[0]
-          value: external.example.com
+          path: spec.rules[0].host
+          value: app.example.test
       - documentIndex: 1
         equal:
           path: spec.tls[0].secretName
           value: RELEASE-NAME-external-cert
-
-  - it: should not add TLS to internal ingress when only ingress.external.tls.enabled is set
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.tls.enabled: false
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: true
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: spec.tls
-      - documentIndex: 0
-        notExists:
+      - documentIndex: 1
+        equal:
+          path: spec.ingressClassName
+          value: traefik-external
+      - documentIndex: 1
+        equal:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
+          value: public-issuer
+      - documentIndex: 0
+        equal:
+          path: spec.rules[0].host
+          value: app.in.example.test
 
-  - it: should use global.baseSettings.tls.internalClusterIssuer for internal ingress
-    templates:
-      - templates/ingress.yaml
+  - it: an extra's name does not pick its preset
     set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-      ingress.tls.enabled: true
-      global.baseSettings.tls.internalClusterIssuer: "internal-issuer"
+      ingress.subdomain: app
+      extraIngresses:
+        external:
+          subdomain: other
     asserts:
+      - documentIndex: 1
+        equal:
+          path: spec.rules[0].host
+          value: other.in.example.test
+
+  - it: extras take path and backend from the primary unless they set their own
+    set:
+      ingress.subdomain: app
+      ingress.path: /api
+      ingress.serviceName: other
+      ingress.servicePort: 9000
+      extraIngresses:
+        inherit:
+          subdomain: inherit
+        own:
+          subdomain: own
+          path: /own
+          servicePort: 7000
+    asserts:
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-inherit
+      - documentIndex: 1
+        equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /api
+      - documentIndex: 1
+        equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 9000
+      - documentIndex: 2
+        equal:
+          path: spec.rules[0].http.paths[0].path
+          value: /own
+      - documentIndex: 2
+        equal:
+          path: spec.rules[0].http.paths[0].backend.service.name
+          value: other
+      - documentIndex: 2
+        equal:
+          path: spec.rules[0].http.paths[0].backend.service.port.number
+          value: 7000
+
+  - it: extras do not inherit the primary's annotations or middlewares
+    set:
+      ingress.subdomain: app
+      ingress.annotations:
+        some.io/key: value
+      ingress.traefik.middlewares: app-auth@kubernetescrd
+      extraIngresses:
+        external:
+          subdomain: other
+    asserts:
+      - documentIndex: 1
+        notExists:
+          path: metadata.annotations["some.io/key"]
+      - documentIndex: 1
+        equal:
+          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
+          value: traefik-common-https-redirect@kubernetescrd
+
+  - it: extras do not inherit the global host
+    set:
+      global.ingress.subdomain: umbrella
+      extraIngresses:
+        external: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "extraIngresses.external: no host"
+
+  - it: an extra with enabled false is skipped
+    set:
+      ingress.subdomain: app
+      extraIngresses:
+        external:
+          enabled: false
+          subdomain: other
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: extras render even when the primary is disabled
+    set:
+      ingress.enabled: false
+      extraIngresses:
+        external:
+          subdomain: other
+    asserts:
+      - hasDocuments:
+          count: 1
       - equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "internal-issuer"
+          path: metadata.name
+          value: RELEASE-NAME-external
 
-  - it: should use global.baseSettings.tls.externalClusterIssuer for external ingress
-    templates:
-      - templates/ingress.yaml
+  - it: extraIngresses.internal is reserved
     set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: true
-      global.baseSettings.tls.externalClusterIssuer: "external-issuer"
+      ingress.subdomain: app
+      extraIngresses:
+        internal:
+          subdomain: other
     asserts:
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "external-issuer"
+      - failedTemplate:
+          errorPattern: "extraIngresses.internal is reserved"
 
-  - it: should use global.baseSettings.tls.clusterIssuer as fallback for internal ingress
-    templates:
-      - templates/ingress.yaml
+  - it: the same subdomain under different presets is fine
     set:
-      ingress.enabled: true
-      ingress.host: test.example.com
-      ingress.tls.enabled: true
-      global.baseSettings.tls.internalClusterIssuer: ""
-      global.baseSettings.tls.clusterIssuer: "generic-issuer"
+      ingress.subdomain: app
+      extraIngresses:
+        external:
+          preset: external
+          subdomain: app
     asserts:
-      - equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "generic-issuer"
-
-  - it: should use global.baseSettings.tls.clusterIssuer as fallback for external ingress
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: true
-      global.baseSettings.tls.clusterIssuer: "generic-issuer"
-      global.baseSettings.tls.externalClusterIssuer: ""
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "generic-issuer"
-
-  - it: should allow ingress.tls.clusterIssuer to override global baseSettings for internal ingress
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.tls.enabled: true
-      ingress.tls.clusterIssuer: "chart-internal-issuer"
-      ingress.host: test.example.com
-      global.baseSettings.tls.internalClusterIssuer: "global-internal-issuer"
-    asserts:
-      - equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "chart-internal-issuer"
-
-  - it: should allow ingress.external.tls.clusterIssuer to override global baseSettings for external ingress
-    templates:
-      - templates/ingress.yaml
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.external.enabled: true
-      ingress.external.host: "external.example.com"
-      ingress.external.tls.enabled: true
-      ingress.external.tls.clusterIssuer: "chart-external-issuer"
-      global.baseSettings.tls.externalClusterIssuer: "global-external-issuer"
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["cert-manager.io/cluster-issuer"]
-          value: "chart-external-issuer"
-
-  # Default middleware tests (feature A)
-
-  - it: internalDefaultMiddlewares should appear on internal ingress
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      global.baseSettings.traefik.internalDefaultMiddlewares: "default-allowlist@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "default-allowlist@kubernetescrd"
-
-  - it: externalDefaultMiddlewares should appear on external ingress only
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.tls.enabled: false
-      global.baseSettings.traefik.externalDefaultMiddlewares: "ext-default@kubernetescrd"
-    asserts:
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "ext-default@kubernetescrd"
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: disableDefaultMiddlewares on internal should suppress default but not affect external
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.disableDefaultMiddlewares: true
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.tls.enabled: false
-      global.baseSettings.traefik.internalDefaultMiddlewares: "default-allowlist@kubernetescrd"
-      global.baseSettings.traefik.externalDefaultMiddlewares: "ext-default@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "ext-default@kubernetescrd"
-
-  - it: internalDefaultMiddlewares and chart middlewares should be comma-joined on internal ingress
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.middlewares: "chart-mw@kubernetescrd"
-      global.baseSettings.traefik.internalDefaultMiddlewares: "default-allowlist@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "default-allowlist@kubernetescrd,chart-mw@kubernetescrd"
-
-  - it: internalDefaultMiddlewares should not bleed to external ingress
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.tls.enabled: false
-      global.baseSettings.traefik.internalDefaultMiddlewares: "int-default@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "int-default@kubernetescrd"
-      - documentIndex: 1
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  # HTTPS redirect middleware tests (feature B)
-
-  - it: httpsRedirect should inject redirect middleware when TLS is enabled (default behaviour)
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: true
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "traefik-common-https-redirect@kubernetescrd"
-
-  - it: httpsRedirect should not inject redirect middleware when TLS is disabled
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: httpsRedirect false should suppress redirect even when TLS is enabled
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: true
-      ingress.traefik.httpsRedirect: false
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-
-  - it: custom httpsRedirectMiddleware name should be used
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: true
-      global.baseSettings.traefik.httpsRedirectMiddleware: "my-ns-custom-redirect@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "my-ns-custom-redirect@kubernetescrd"
-
-  - it: httpsRedirect on external ingress with TLS should inject redirect middleware
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.httpsRedirect: false
-      ingress.external.enabled: true
-      ingress.external.host: external.example.com
-      ingress.external.tls.enabled: true
-    asserts:
-      - documentIndex: 0
-        notExists:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "traefik-common-https-redirect@kubernetescrd"
-
-  - it: all three middleware sources should be comma-joined in correct order
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: true
-      ingress.traefik.middlewares: "chart-mw@kubernetescrd"
-      global.baseSettings.traefik.internalDefaultMiddlewares: "default-allowlist@kubernetescrd"
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "default-allowlist@kubernetescrd,traefik-common-https-redirect@kubernetescrd,chart-mw@kubernetescrd"
-
-  # Array / list input tests (feature C)
-
-  - it: chart middlewares as list should be comma-joined
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.middlewares:
-        - mw1@kubernetescrd
-        - mw2@kubernetescrd
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "mw1@kubernetescrd,mw2@kubernetescrd"
-
-  - it: internalDefaultMiddlewares as list and chart middlewares as list should be comma-joined in order
-    set:
-      ingress.enabled: true
-      ingress.host: internal.example.com
-      ingress.tls.enabled: false
-      ingress.traefik.middlewares:
-        - chart-mw@kubernetescrd
-      global.baseSettings.traefik.internalDefaultMiddlewares:
-        - default-allowlist@kubernetescrd
-    asserts:
-      - documentIndex: 0
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: "default-allowlist@kubernetescrd,chart-mw@kubernetescrd"
+      - hasDocuments:
+          count: 2

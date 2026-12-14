@@ -1,0 +1,18 @@
+# Values for CI's `helm template` dry-run (.github/workflows/ci.yml).
+#
+# The chart ships no ingress presets on purpose -- hosts and issuers are
+# environment facts -- so rendering it with defaults alone fails. This supplies
+# a neutral preset and subdomain, the same shape a real deployment gets from
+# its central values.
+global:
+  baseSettings:
+    ingress:
+      defaultPreset: ci
+      presets:
+        ci:
+          suffix: example.test
+          issuer: ci-issuer
+          className: traefik
+
+ingress:
+  subdomain: generic-service

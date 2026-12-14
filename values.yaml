@@ -3,8 +3,13 @@ imagePullSecrets: []
 
 global:
   ingress:
-    # -- possibility to use global ingress host for all subcharts
+    # -- Full FQDN shared by every subchart (umbrella charts with several
+    # subcharts behind one host). A chart's own ingress.host / ingress.subdomain
+    # wins. Mutually exclusive with global.ingress.subdomain.
     host: ""
+    # -- Like global.ingress.host, but as a subdomain: becomes
+    # <subdomain>.<preset suffix>.
+    subdomain: ""
 
   deployment:
     # -- Globally set policy for auto-restart if an ESecret used in deployments is changed.
@@ -15,29 +20,33 @@ global:
   # -- Name override that may be used by subcharts, too.
   nameOverride: ""
 
-  # -- Cluster-specific base settings, intended to be set centrally (e.g. via ArgoCD app values)
-  # and move specific settings out of the base chart.
-  # Individual charts can override these via chart-level settings (e.g. ingress.tls.*).
+  # -- Cluster-specific base settings, set centrally (in the gitops setup: the
+  # private overlay's _global values) rather than per app.
   baseSettings:
-    tls:
-      # -- Default cert-manager ClusterIssuer for internal ingresses.
-      internalClusterIssuer: "step-ca-internal"
-      # -- Default cert-manager ClusterIssuer for external ingresses.
-      externalClusterIssuer: "letsencrypt-prod"
-      # -- Generic fallback ClusterIssuer when neither internalClusterIssuer nor externalClusterIssuer is set.
-      clusterIssuer: ""
+    # -- Render without the central values, e.g. for a PR diff. Values that
+    # would come from baseSettings (an ingress preset, its suffix or issuer)
+    # then render as placeholders like
+    # `<preview:global.baseSettings.ingress.presets.<name>.suffix>` instead of
+    # failing. Mistakes in the app's own values still fail. Never set this for
+    # a real deployment: the placeholders are invalid hostnames and issuers.
+    preview: false
     ingress:
-      # -- Default IngressClass for the internal ingress (routed via the internal Traefik instance).
-      internalClassName: "traefik"
-      # -- Default IngressClass for the external ingress (routed via the external Traefik instance).
-      externalClassName: "traefik-external"
+      # -- Preset an ingress uses when it names none itself.
+      defaultPreset: ""
+      # -- Named ingress presets. Each bundles what used to be four separate
+      # settings, so an app only says which kind of exposure it wants:
+      #
+      #   <name>:
+      #     suffix: example.internal   # <subdomain>.<suffix> is the host
+      #     issuer: my-cluster-issuer  # cert-manager ClusterIssuer
+      #     className: traefik         # IngressClass
+      #     middlewares: ""            # default Traefik middleware(s), string or list
+      #
+      # Deliberately empty here: hostnames and issuers are environment facts,
+      # and a chart default would render a plausible wrong host instead of
+      # failing when the central values are missing.
+      presets: {}
     traefik:
-      # -- Default Traefik middleware(s) for the internal ingress (unless disabled per-chart).
-      # Accepts a comma-separated string or a list. Pattern: `{{ namespace }}-{{ name }}@kubernetescrd`.
-      internalDefaultMiddlewares: ""
-      # -- Default Traefik middleware(s) for the external ingress (unless disabled per-chart).
-      # Accepts a comma-separated string or a list. Pattern: `{{ namespace }}-{{ name }}@kubernetescrd`.
-      externalDefaultMiddlewares: ""
       # -- Name of the Traefik HTTPS redirect middleware, appended when httpsRedirect is true and TLS is enabled.
       httpsRedirectMiddleware: "traefik-common-https-redirect@kubernetescrd"
     loadBalancerPool:
@@ -142,12 +151,25 @@ containerSecurityContextPreset:
 
 # -- General ingress settings
 ingress:
+  # -- Render the primary ingress (<name>-internal).
   enabled: true
-  className: ""
-
+  # -- Base name for every ingress of this release. Ingresses render as
+  # <name>-internal (this one) and <name>-<key> (extraIngresses).
+  # @default -- the release's fullname
   name: ""
 
+  # -- Host as <subdomain>.<preset suffix>. No default: set this, or `host`.
+  subdomain: ""
+  # -- Full FQDN escape hatch, for hosts outside every preset's suffix.
+  # Mutually exclusive with `subdomain`.
   host: ""
+  # -- Preset to use (see global.baseSettings.ingress.presets).
+  # @default -- global.baseSettings.ingress.defaultPreset
+  preset: ""
+  # -- IngressClass override.
+  # @default -- the preset's className
+  className: ""
+
   path: /
   pathType: Prefix
 
@@ -159,51 +181,37 @@ ingress:
   servicePort: ""
 
   traefik:
-    # -- Traefik middleware(s) applied to the internal ingress.
-    # Accepts a comma-separated string or a list. Pattern: `{{ namespace }}-{{ name }}@kubernetescrd`.
+    # -- Traefik middleware(s) added after the preset's. Accepts a comma-separated
+    # string or a list. Pattern: `{{ namespace }}-{{ name }}@kubernetescrd`.
     middlewares: ""
-    # -- Disable the global default middlewares (global.baseSettings.traefik.internalDefaultMiddlewares) for this ingress.
+    # -- Drop the preset's middlewares for this ingress.
     disableDefaultMiddlewares: false
     # -- Append the HTTPS redirect middleware (global.baseSettings.traefik.httpsRedirectMiddleware) when TLS is enabled.
     httpsRedirect: true
 
-  # -- TLS settings for the internal ingress.
   tls:
-    # -- Enable TLS on the internal ingress.
+    # -- Enable TLS. The certificate secret is <ingress name>-cert.
     enabled: true
-    # -- cert-manager ClusterIssuer for the internal ingress.
-    # Falls back to global.baseSettings.tls.internalClusterIssuer, then global.baseSettings.tls.clusterIssuer.
+    # -- cert-manager ClusterIssuer override.
+    # @default -- the preset's issuer
     clusterIssuer: ""
 
-  # -- Opt-in for a separate external (public) ingress without the internal allowlist.
-  # Deliberately disabled by default — must be an explicit decision.
-  external:
-    # -- Enable the external ingress. Requires `host` to be set and different from `ingress.host`.
-    enabled: false
-    # -- Hostname for the external ingress. Required when enabled; must differ from ingress.host.
-    host: ""
-    # -- TLS settings for the external ingress.
-    tls:
-      # -- Enable TLS on the external ingress.
-      enabled: true
-      # -- cert-manager ClusterIssuer for the external ingress.
-      # Falls back to global.baseSettings.tls.externalClusterIssuer, then global.baseSettings.tls.clusterIssuer.
-      clusterIssuer: ""
-    # -- IngressClass for the external ingress. Falls back to global.baseSettings.ingress.externalClassName.
-    className: ""
-    traefik:
-      # -- Traefik middleware(s) applied to the external ingress.
-      # Accepts a comma-separated string or a list. Pattern: `{{ namespace }}-{{ name }}@kubernetescrd`.
-      middlewares: ""
-      # -- Disable the global default middlewares (global.baseSettings.traefik.externalDefaultMiddlewares) for the external ingress.
-      disableDefaultMiddlewares: false
-      # -- Append the HTTPS redirect middleware (global.baseSettings.traefik.httpsRedirectMiddleware) when TLS is enabled.
-      httpsRedirect: true
-    # -- Annotations for the external ingress only. Does not inherit ingress.annotations.
-    annotations: {}
-
-  # -- Custom annotations for the ingress
+  # -- Custom annotations for this ingress only.
   annotations: {}
+
+# -- Further ingresses to the same backend, keyed by name; each renders as
+# <ingress.name>-<key> with certificate secret <ingress.name>-<key>-cert.
+# Rare: most apps need only `ingress`. `internal` is reserved for the primary.
+#
+# Every key of `ingress` above applies (except `enabled`, which defaults to
+# true here). path, pathType, serviceName and servicePort default to the
+# primary's; annotations are not inherited, and neither is global.ingress.*.
+#
+#   extraIngresses:
+#     external:
+#       preset: external
+#       subdomain: myapp
+extraIngresses: {}
 
 
 # -- definition for the deployed kubernetes service
