@@ -27,9 +27,9 @@ set:
             className: traefik
 
 tests:
-  # --- primary ingress -------------------------------------------------------
+  # --- simple form (ingress) -------------------------------------------------
 
-  - it: renders the primary ingress from subdomain and the default preset
+  - it: renders the simple form from subdomain and the default preset
     set:
       ingress.subdomain: app
     asserts:
@@ -68,7 +68,7 @@ tests:
           path: spec.rules[0].http.paths[0].pathType
           value: Prefix
 
-  - it: renders nothing when the primary is disabled and there are no extras
+  - it: renders nothing when ingress is disabled and ingresses is empty
     set:
       ingress.enabled: false
     asserts:
@@ -105,10 +105,10 @@ tests:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
           value: public-issuer
 
-  - it: ingress.name replaces the base of every ingress and certificate name
+  - it: fullnameOverride is the base of the ingress and certificate name
     set:
       ingress.subdomain: app
-      ingress.name: custom
+      fullnameOverride: custom
     asserts:
       - equal:
           path: metadata.name
@@ -299,16 +299,16 @@ tests:
       - failedTemplate:
           errorPattern: "ingress: no host"
 
-  - it: preview still rejects extraIngresses.internal
+  - it: preview still fails when both forms are used
     set:
       ingress.subdomain: app
       global.baseSettings.preview: true
-      extraIngresses:
+      ingresses:
         internal:
           subdomain: other
     asserts:
       - failedTemplate:
-          errorPattern: "extraIngresses.internal is reserved"
+          errorPattern: "ingress and ingresses are both set"
 
   # --- TLS and middlewares ---------------------------------------------------
 
@@ -385,159 +385,192 @@ tests:
           path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
           value: traefik-common-https-redirect@kubernetescrd,app-auth@kubernetescrd
 
-  # --- extraIngresses --------------------------------------------------------
+  # --- map form (ingresses) --------------------------------------------------
 
-  - it: renders an extra ingress with its own name, preset and certificate
+  - it: renders each entry as <fullname>-<key> with its own preset and certificate
     set:
-      ingress.subdomain: app
-      extraIngresses:
+      ingresses:
+        internal:
+          subdomain: app
         external:
           preset: external
           subdomain: app
     asserts:
       - hasDocuments:
           count: 2
-      - documentIndex: 1
+      # entries render in key order: external, internal
+      - documentIndex: 0
         equal:
           path: metadata.name
           value: RELEASE-NAME-external
-      - documentIndex: 1
+      - documentIndex: 0
         equal:
           path: spec.rules[0].host
           value: app.example.test
-      - documentIndex: 1
+      - documentIndex: 0
         equal:
           path: spec.tls[0].secretName
           value: RELEASE-NAME-external-cert
-      - documentIndex: 1
+      - documentIndex: 0
         equal:
           path: spec.ingressClassName
           value: traefik-external
-      - documentIndex: 1
+      - documentIndex: 0
         equal:
           path: metadata.annotations["cert-manager.io/cluster-issuer"]
           value: public-issuer
-      - documentIndex: 0
+      - documentIndex: 1
+        equal:
+          path: metadata.name
+          value: RELEASE-NAME-internal
+      - documentIndex: 1
+        equal:
+          path: spec.tls[0].secretName
+          value: RELEASE-NAME-internal-cert
+      - documentIndex: 1
         equal:
           path: spec.rules[0].host
           value: app.in.example.test
 
-  - it: an extra's name does not pick its preset
+  - it: an entry's key does not pick its preset
     set:
-      ingress.subdomain: app
-      extraIngresses:
+      ingresses:
         external:
           subdomain: other
     asserts:
-      - documentIndex: 1
-        equal:
+      - equal:
           path: spec.rules[0].host
           value: other.in.example.test
+      - equal:
+          path: spec.ingressClassName
+          value: traefik
 
-  - it: extras take path and backend from the primary unless they set their own
+  - it: entries share nothing -- each falls back to the chart defaults
     set:
-      ingress.subdomain: app
-      ingress.path: /api
-      ingress.serviceName: other
-      ingress.servicePort: 9000
-      extraIngresses:
-        inherit:
-          subdomain: inherit
-        own:
-          subdomain: own
-          path: /own
-          servicePort: 7000
+      ingresses:
+        api:
+          subdomain: api
+          path: /api
+          pathType: Exact
+          serviceName: other-svc
+          servicePort: 9090
+          annotations:
+            example.com/only: api
+        web:
+          subdomain: web
     asserts:
+      - documentIndex: 0
+        equal:
+          path: spec.rules[0].http.paths[0]
+          value:
+            path: /api
+            pathType: Exact
+            backend:
+              service:
+                name: other-svc
+                port:
+                  number: 9090
       - documentIndex: 1
         equal:
-          path: metadata.name
-          value: RELEASE-NAME-inherit
-      - documentIndex: 1
-        equal:
-          path: spec.rules[0].http.paths[0].path
-          value: /api
-      - documentIndex: 1
-        equal:
-          path: spec.rules[0].http.paths[0].backend.service.port.number
-          value: 9000
-      - documentIndex: 2
-        equal:
-          path: spec.rules[0].http.paths[0].path
-          value: /own
-      - documentIndex: 2
-        equal:
-          path: spec.rules[0].http.paths[0].backend.service.name
-          value: other
-      - documentIndex: 2
-        equal:
-          path: spec.rules[0].http.paths[0].backend.service.port.number
-          value: 7000
-
-  - it: extras do not inherit the primary's annotations or middlewares
-    set:
-      ingress.subdomain: app
-      ingress.annotations:
-        some.io/key: value
-      ingress.traefik.middlewares: app-auth@kubernetescrd
-      extraIngresses:
-        external:
-          subdomain: other
-    asserts:
+          path: spec.rules[0].http.paths[0]
+          value:
+            path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: my-backend
+                port:
+                  number: 8080
       - documentIndex: 1
         notExists:
-          path: metadata.annotations["some.io/key"]
-      - documentIndex: 1
-        equal:
-          path: metadata.annotations["traefik.ingress.kubernetes.io/router.middlewares"]
-          value: traefik-common-https-redirect@kubernetescrd
+          path: metadata.annotations["example.com/only"]
 
-  - it: fails when an extra has no host
+  - it: fails when ingress sets a host next to ingresses
     set:
-      ingress.subdomain: app
-      extraIngresses:
-        external: {}
+      ingress.host: app.example.org
+      ingresses:
+        external:
+          subdomain: other
     asserts:
       - failedTemplate:
-          errorPattern: "extraIngresses.external: no host"
+          errorPattern: "ingress and ingresses are both set: use one form"
 
-  - it: an extra with enabled false is skipped
+  - it: fails when ingress sets a preset next to ingresses
     set:
-      ingress.subdomain: app
-      extraIngresses:
+      ingress.preset: external
+      ingresses:
         external:
-          enabled: false
           subdomain: other
     asserts:
-      - hasDocuments:
-          count: 1
+      - failedTemplate:
+          errorPattern: "ingress and ingresses are both set"
 
-  - it: extras render even when the primary is disabled
+  - it: with ingresses, the rest of the ingress block is ignored
     set:
       ingress.enabled: false
-      extraIngresses:
-        external:
-          subdomain: other
+      ingress.annotations:
+        example.com/ignored: "yes"
+      ingresses:
+        web:
+          subdomain: web
     asserts:
       - hasDocuments:
           count: 1
       - equal:
           path: metadata.name
-          value: RELEASE-NAME-external
+          value: RELEASE-NAME-web
+      - notExists:
+          path: metadata.annotations["example.com/ignored"]
 
-  - it: extraIngresses.internal is reserved
+  - it: fails when an entry has no host
     set:
-      ingress.subdomain: app
-      extraIngresses:
-        internal:
-          subdomain: other
+      ingresses:
+        external: {}
     asserts:
       - failedTemplate:
-          errorPattern: "extraIngresses.internal is reserved"
+          errorPattern: "ingresses.external: no host"
+
+  - it: fails when an entry is not a map
+    set:
+      ingresses:
+        host: app.example.org
+    asserts:
+      - failedTemplate:
+          errorPattern: "ingresses.host must be a map of ingress settings"
+
+  - it: an entry with enabled false is skipped
+    set:
+      ingresses:
+        web:
+          subdomain: web
+        disabled:
+          enabled: false
+          subdomain: disabled
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-web
+
+  - it: a null entry is removed
+    set:
+      ingresses:
+        web:
+          subdomain: web
+        gone: null
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-web
 
   - it: the same subdomain under different presets is fine
     set:
-      ingress.subdomain: app
-      extraIngresses:
+      ingresses:
+        internal:
+          subdomain: app
         external:
           preset: external
           subdomain: app

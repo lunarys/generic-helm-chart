@@ -1,7 +1,7 @@
 {{- /*
-  One Ingress per entry of ju-common.ingress.entries: the primary `ingress`
-  (<name>-internal) and each `extraIngresses.<key>` (<name>-<key>). All host,
-  preset and validation logic lives in that helper; this only prints.
+  One Ingress per entry of ju-common.ingress.entries: `ingress` (the simple
+  form, <fullname>-internal) or each `ingresses.<key>` (<fullname>-<key>). All
+  host, preset and validation logic lives in that helper; this only prints.
 */ -}}
 {{- range $e := (include "ju-common.ingress.entries" . | fromYaml).entries }}
 ---

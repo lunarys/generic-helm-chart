@@ -134,14 +134,13 @@ containerSecurityContextPreset:
       - ALL
 
 
-# -- General ingress settings
+# -- A single ingress, rendered as <fullname>-internal (certificate secret
+# <fullname>-internal-cert). Shorthand for `ingresses.internal`. For several
+# ingresses, or another name, use `ingresses` instead: once that has entries,
+# this block is ignored, and setting host/subdomain/preset here fails.
 ingress:
-  # -- Render the primary ingress (<name>-internal).
+  # -- Render this ingress.
   enabled: true
-  # -- Base name for every ingress of this release. Ingresses render as
-  # <name>-internal (this one) and <name>-<key> (extraIngresses).
-  # @default -- the release's fullname
-  name: ""
 
   # -- Host as <subdomain>.<preset suffix>. No default: set this, or `host`.
   subdomain: ""
@@ -184,19 +183,19 @@ ingress:
   # -- Custom annotations for this ingress only.
   annotations: {}
 
-# -- Further ingresses to the same backend, keyed by name; each renders as
-# <ingress.name>-<key> with certificate secret <ingress.name>-<key>-cert.
-# Rare: most apps need only `ingress`. `internal` is reserved for the primary.
+# -- Several ingresses, keyed by name; each renders as <fullname>-<key> with
+# certificate secret <fullname>-<key>-cert. Replaces `ingress` entirely: use
+# one form or the other. Every entry takes the same keys as `ingress` above,
+# with the same defaults (`enabled` included); nothing is shared between
+# entries, and the key does not pick the preset. `null` removes an entry.
 #
-# Every key of `ingress` above applies (except `enabled`, which defaults to
-# true here). path, pathType, serviceName and servicePort default to the
-# primary's; annotations are not inherited.
-#
-#   extraIngresses:
+#   ingresses:
+#     internal:              # <fullname>-internal, as with `ingress`
+#       subdomain: myapp
 #     external:
 #       preset: external
 #       subdomain: myapp
-extraIngresses: {}
+ingresses: {}
 
 
 # -- definition for the deployed kubernetes service

@@ -88,13 +88,13 @@ Pods also render `automountServiceAccountToken: false` explicitly (both `generic
 
 ### Ingress
 
-Every Ingress goes through one helper, `ju-common.ingress.entries`, which normalises the primary `ingress` (rendered as `<name>-internal`) and each `extraIngresses.<key>` (`<name>-<key>`) into one list; `templates/ingress.yaml` only loops over it.
+The ingress helpers live in `templates/_ingress.tpl`. `ju-common.ingress.entries` normalises every Ingress of the release into one list; `templates/ingress.yaml` only loops over it.
 
+- **Two forms, one per app:** `ingress` (the simple form, rendered as `<fullname>-internal`) is shorthand for `ingresses.internal`; `ingresses.<key>` (the map form, `<fullname>-<key>`) is for several ingresses or another name. `ingress` counts only while `ingresses` is empty; setting `ingress.host`/`subdomain`/`preset` next to `ingresses` fails, the rest of `ingress` is then ignored. All entries have the same fields and defaults, nothing is shared between them, and the key does not pick the preset. A `null` entry is removed.
 - **Presets** (`global.baseSettings.ingress.presets.<name>`) bundle `suffix`, `issuer`, `className` and `middlewares`. An entry uses `preset:` if set, else `global.baseSettings.ingress.defaultPreset`. The chart ships no presets: they come from central values (the gitops private overlay), and a render without them fails rather than producing a plausible wrong host.
-- **Host:** `subdomain` (→ `<subdomain>.<preset suffix>`) or `host` (full FQDN), never both, no default. There is no global host: the primary and every extra resolve the same way.
+- **Host:** `subdomain` (→ `<subdomain>.<preset suffix>`) or `host` (full FQDN), never both, no default.
 - Per-entry `className` and `tls.clusterIssuer` override the preset's. Middlewares: preset's (unless `traefik.disableDefaultMiddlewares`), then the https redirect (TLS + `traefik.httpsRedirect`), then `traefik.middlewares`.
-- The helpers live in `templates/_ingress.tpl`.
-- Checks stay within one entry; nothing compares entries with each other (a duplicate host is left to Traefik). Checks on the app's own values always fail: host and subdomain both set, no host, reserved `extraIngresses.internal`. Checks on baseSettings (unknown preset, missing suffix, missing issuer with TLS on) fail too, except under `global.baseSettings.preview: true`, where they render as placeholders `<preview:global.baseSettings.ingress.presets.<name>.<field>>` (via `ju-common.ingress.presetValue`). Preview is for renders without the central values, e.g. the gitops PR diff.
+- **Checks** stay within one entry; nothing compares entries with each other (a duplicate host is left to Traefik). Checks on the app's own values always fail: both forms used, an entry that is not a map, host and subdomain both set, no host. Checks on baseSettings (unknown preset, missing suffix, missing issuer with TLS on) fail too, except under `global.baseSettings.preview: true`, where they render as placeholders `<preview:global.baseSettings.ingress.presets.<name>.<field>>` (via `ju-common.ingress.presetValue`). Preview is for renders without the central values, e.g. the gitops PR diff.
 - Rendering the chart with defaults alone therefore fails by design; CI's dry-run passes `ci/test-values.yaml` and stays in hard mode on purpose, so it exercises real preset resolution.
 
 ## Test structure
