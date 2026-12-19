@@ -77,10 +77,15 @@ preset:
     # -- Allow ingress from a specific namespace
     fromNamespace: ""
     # -- Same as `fromNamespace`, but takes a list of namespaces.
+    # Either set as a list of strings (namespaces, all ports),
+    # or as objects with `namespace` and `ports` keys,
+    # which limits that namespace to the given port numbers.
     fromNamespaces: []
     # -- Allow ingress from the world (external traffic)
     fromWorld: false
-    # -- Allow ingress from local subnet CIDR
+    # -- Allow ingress from local subnet CIDR (`defaults.localSubnetCidr`).
+    # Either `true` (all ports) or an object with a `ports` key,
+    # which limits it to the given port numbers.
     fromLocalSubnet: false
     # -- Allow ingress from ingress controller
     fromIngressController: true

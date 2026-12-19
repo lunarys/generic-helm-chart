@@ -1,0 +1,128 @@
+suite: Test NetworkPolicy Preset - port-limited fromLocalSubnet / fromNamespaces
+
+templates:
+  - networkpolicy-preset.yaml
+
+tests:
+  - it: should limit fromLocalSubnet to the given ports
+    set:
+      preset:
+        ingress:
+          fromLocalSubnet:
+            ports:
+              - 8000
+              - 8443
+      defaults:
+        localSubnetCidr:
+          - 10.0.0.0/20
+          - fda0:f54f:5876::/48
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromCIDR:
+              - 10.0.0.0/20
+              - fda0:f54f:5876::/48
+            toPorts:
+              - ports:
+                  - port: "8000"
+                  - port: "8443"
+
+  - it: should not render an unlimited local-subnet rule when fromLocalSubnet has ports
+    set:
+      preset:
+        ingress:
+          fromLocalSubnet:
+            ports:
+              - 8000
+      defaults:
+        localSubnetCidr: 10.0.0.0/20
+    asserts:
+      - notContains:
+          path: spec.ingress
+          content:
+            fromCIDR:
+              - 10.0.0.0/20
+
+  - it: should keep fromLocalSubnet true unlimited
+    set:
+      preset:
+        ingress:
+          fromLocalSubnet: true
+      defaults:
+        localSubnetCidr: 10.0.0.0/20
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromCIDR:
+              - 10.0.0.0/20
+
+  - it: should give a fromNamespaces object entry its own port-limited rule
+    set:
+      preset:
+        ingress:
+          fromIngressController: false  # its default namespace is traefik too
+          fromNamespaces:
+            - namespace: traefik
+              ports:
+                - 8080
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: traefik
+            toPorts:
+              - ports:
+                  - port: "8080"
+      - notContains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: traefik
+
+  - it: should keep fromNamespaces string entries in one unlimited rule next to object entries
+    set:
+      preset:
+        ingress:
+          fromNamespaces:
+            - a
+            - namespace: c
+              ports:
+                - 9000
+            - b
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: a
+              - matchLabels:
+                  io.kubernetes.pod.namespace: b
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: c
+            toPorts:
+              - ports:
+                  - port: "9000"
+
+  - it: should keep an object entry without ports unlimited
+    set:
+      preset:
+        ingress:
+          fromNamespaces:
+            - namespace: d
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: d

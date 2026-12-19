@@ -46,12 +46,37 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: {{ .Values.preset.ingress.fromNamespace }}
     {{- end }}
-    {{- if .Values.preset.ingress.fromNamespaces }}
+    {{- /*
+      fromNamespaces entries: a name (all ports) or {namespace, ports}. Names
+      share one rule; an entry with ports gets its own rule limited to them.
+    */}}
+    {{- $allPortNamespaces := list }}
+    {{- $portLimitedNamespaces := list }}
+    {{- range .Values.preset.ingress.fromNamespaces }}
+      {{- if kindIs "string" . }}
+        {{- $allPortNamespaces = append $allPortNamespaces . }}
+      {{- else if .ports }}
+        {{- $portLimitedNamespaces = append $portLimitedNamespaces . }}
+      {{- else }}
+        {{- $allPortNamespaces = append $allPortNamespaces .namespace }}
+      {{- end }}
+    {{- end }}
+    {{- if $allPortNamespaces }}
     - fromEndpoints:
-        {{- range .Values.preset.ingress.fromNamespaces }}
+        {{- range $allPortNamespaces }}
         - matchLabels:
             io.kubernetes.pod.namespace: {{ . }}
         {{- end }}
+    {{- end }}
+    {{- range $portLimitedNamespaces }}
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: {{ .namespace }}
+      toPorts:
+        - ports:
+            {{- range $port := .ports }}
+            - port: {{ $port | quote }}
+            {{- end }}
     {{- end }}
     {{- if .Values.preset.ingress.fromCluster }}
     - fromEntities:
@@ -72,6 +97,13 @@ spec:
     {{- if .Values.preset.ingress.fromLocalSubnet }}
     - fromCIDR:
 {{ include "networkpolicy.localSubnetCidrs" . | indent 8 }}
+    {{- if and (not (kindIs "bool" .Values.preset.ingress.fromLocalSubnet)) .Values.preset.ingress.fromLocalSubnet.ports }}
+      toPorts:
+        - ports:
+            {{- range $port := .Values.preset.ingress.fromLocalSubnet.ports }}
+            - port: {{ $port | quote }}
+            {{- end }}
+    {{- end }}
     {{- end }}
     {{- if .Values.preset.ingress.fromIngressController }}
     - fromEndpoints:
