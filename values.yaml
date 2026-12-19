@@ -53,6 +53,9 @@ image:
   name: ""
   # -- the docker image tag of the deployed image
   tag: ""
+  # -- optional digest (`sha256:<64 hex>`) to pin the image to, rendered as `<image>:<tag>@<digest>`.
+  # Keep it out of `tag`: the tag also sets the `app.kubernetes.io/version` label.
+  digest: ""
   # -- the pull policy for kubernetes
   pullPolicy: "IfNotPresent"
   # -- override the default command for the container (entrypoint)

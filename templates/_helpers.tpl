@@ -216,10 +216,28 @@ Create chart name and version as used by the chart label.
 Concatenate all parts of an image specification into a fully qualified name.
 */}}
 {{- define "ju-common.image" -}}
+{{- $digest := include "ju-common.imageDigestSuffix" .Values.image -}}
 {{- if and (.Values.image.registry) (.Values.image.repository) -}}
-  {{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ required (print "The tag of the image \"" .Values.image.repository "\" has not been set.") .Values.image.tag | default .Chart.AppVersion }}
+  {{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ required (print "The tag of the image \"" .Values.image.repository "\" has not been set.") .Values.image.tag | default .Chart.AppVersion }}{{ $digest }}
 {{- else if .Values.image.name -}}
-  {{ .Values.image.name }}:{{ required (print "The tag of the image \"" .Values.image.name "\" has not been set.") .Values.image.tag | default .Chart.AppVersion }}
+  {{ .Values.image.name }}:{{ required (print "The tag of the image \"" .Values.image.name "\" has not been set.") .Values.image.tag | default .Chart.AppVersion }}{{ $digest }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+"@<digest>" for an image values block, or "" without a digest. The digest is
+kept out of the tag: the tag also feeds the app.kubernetes.io/version label,
+which cannot hold "@" or ":". Called with the image values block as context.
+*/}}
+{{- define "ju-common.imageDigestSuffix" -}}
+{{- if contains "@" (toString .tag) -}}
+  {{- fail (printf "image.tag %q contains a digest: put the tag in image.tag and the digest (sha256:...) in image.digest" .tag) -}}
+{{- end -}}
+{{- with .digest -}}
+  {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .) -}}
+    {{- fail (printf "image.digest %q must be sha256:<64 hex chars>" .) -}}
+  {{- end -}}
+  @{{ . }}
 {{- end -}}
 {{- end -}}
 

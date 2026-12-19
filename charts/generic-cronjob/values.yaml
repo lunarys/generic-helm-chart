@@ -27,6 +27,8 @@ image:
   repository: ""
   name: ""
   tag: ""
+  # -- optional digest (`sha256:<64 hex>`), rendered as `<image>:<tag>@<digest>` (or `<image>@<digest>` without a tag)
+  digest: ""
   pullPolicy: "IfNotPresent"
   command: []
   args: []
