@@ -1,9 +1,9 @@
 # Values for CI's `helm template` dry-run (.github/workflows/ci.yml).
 #
-# The chart ships no ingress presets on purpose -- hosts and issuers are
-# environment facts -- so rendering it with defaults alone fails. This supplies
-# a neutral preset and subdomain, the same shape a real deployment gets from
-# its central values.
+# The chart ships no ingress or httpRoute presets on purpose -- hosts, issuers
+# and Gateways are environment facts. This supplies a neutral preset and
+# subdomain for each, the same shape a real deployment gets from its central
+# values, so the dry-run exercises real preset resolution.
 global:
   baseSettings:
     ingress:
@@ -13,6 +13,18 @@ global:
           suffix: example.test
           issuer: ci-issuer
           className: traefik
+    httpRoute:
+      defaultPreset: ci
+      presets:
+        ci:
+          suffix: example.test
+          gateway:
+            name: ci-gateway
+            namespace: ci-gateways
+            sectionName: websecure
 
 ingress:
   subdomain: generic-service
+
+httpRoute:
+  subdomain: generic-service-route

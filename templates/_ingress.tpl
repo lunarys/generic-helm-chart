@@ -12,6 +12,12 @@ Two forms, one per app:
 fields and defaults; nothing is shared between entries, and the key does not
 pick the preset.
 
+enabled: `ingress` renders when it sets subdomain or host, unless `enabled` is
+set (false: off; true: a missing host fails). A map entry renders unless it
+sets `enabled: false`, so one without a host fails.
+Only a boolean counts as set: `enabled: null` (the values.yaml default of the
+simple form) means unset.
+
 Returns YAML: {entries: [{name, host, className, issuer, tlsEnabled,
 middlewares, annotations, path, pathType, serviceName, servicePort}]}
 
@@ -28,7 +34,7 @@ Checks are per entry. Those on the app's own values (both forms used, an entry
 that is not a map, host vs. subdomain, no host) always fail. Those on
 baseSettings (preset, suffix, issuer) fail too, unless global.baseSettings.preview
 is set: then a missing value renders as a placeholder naming it (see
-ju-common.ingress.presetValue).
+ju-common.presetValue).
 */}}
 {{- define "ju-common.ingress.entries" -}}
 {{- $root := . -}}
@@ -47,7 +53,7 @@ ju-common.ingress.presetValue).
   {{- if or $simple.host $simple.subdomain $simple.preset -}}
     {{- fail "ingress and ingresses are both set: use one form. With ingresses, the `ingress` block is ignored -- move its host/subdomain/preset into an ingresses entry (ingresses.internal keeps the name <fullname>-internal)." -}}
   {{- end -}}
-{{- else if $simple.enabled -}}
+{{- else if kindIs "bool" $simple.enabled | ternary $simple.enabled (or $simple.host $simple.subdomain) -}}
   {{- $raw = dict "internal" $simple -}}
 {{- end -}}
 
@@ -58,14 +64,14 @@ ju-common.ingress.presetValue).
   {{- if not (or (kindIs "map" $e) (kindIs "invalid" $e)) -}}
     {{- fail (printf "%s must be a map of ingress settings (host, subdomain, preset, ...), got %v" $where $e) -}}
   {{- end -}}
-  {{- if and (kindIs "map" $e) (hasKey $e "enabled" | ternary (get $e "enabled") true) -}}
+  {{- if and (kindIs "map" $e) (kindIs "bool" $e.enabled | ternary $e.enabled true) -}}
     {{- /* preset */ -}}
     {{- $presetName := $e.preset | default $bsIngress.defaultPreset | default "" -}}
     {{- if not (or $preview (hasKey $presets $presetName)) -}}
       {{- fail (printf "%s: ingress preset %q not found (known: %v). Set %s.preset, or global.baseSettings.ingress.defaultPreset in the central values." $where $presetName (keys $presets | sortAlpha) $where) -}}
     {{- end -}}
     {{- $preset := get $presets $presetName | default dict -}}
-    {{- $fact := dict "preview" $preview "preset" ($presetName | default "[defaultPreset]") -}}
+    {{- $presetPath := printf "global.baseSettings.ingress.presets.%s" ($presetName | default "[defaultPreset]") -}}
 
     {{- /* host */ -}}
     {{- if and $e.host $e.subdomain -}}
@@ -74,8 +80,8 @@ ju-common.ingress.presetValue).
     {{- $host := $e.host | default "" -}}
     {{- $subdomain := $e.subdomain | default "" -}}
     {{- if $subdomain -}}
-      {{- $suffix := include "ju-common.ingress.presetValue" (merge (dict "field" "suffix" "value" $preset.suffix
-            "msg" (printf "%s: ingress preset %q has no suffix, so subdomain %q cannot become a host" $where $presetName $subdomain)) $fact) -}}
+      {{- $suffix := include "ju-common.presetValue" (dict "value" $preset.suffix "path" (printf "%s.suffix" $presetPath) "preview" $preview
+            "msg" (printf "%s: ingress preset %q has no suffix, so subdomain %q cannot become a host" $where $presetName $subdomain)) -}}
       {{- $host = printf "%s.%s" $subdomain ($suffix | trimPrefix ".") -}}
     {{- end -}}
     {{- if not $host -}}
@@ -87,8 +93,8 @@ ju-common.ingress.presetValue).
     {{- $tlsEnabled := hasKey $tls "enabled" | ternary $tls.enabled true -}}
     {{- $issuer := "" -}}
     {{- if $tlsEnabled -}}
-      {{- $issuer = include "ju-common.ingress.presetValue" (merge (dict "field" "issuer" "value" (coalesce $tls.clusterIssuer $preset.issuer "")
-            "msg" (printf "%s: TLS is enabled but neither %s.tls.clusterIssuer nor preset %q sets an issuer" $where $where $presetName)) $fact) -}}
+      {{- $issuer = include "ju-common.presetValue" (dict "value" (coalesce $tls.clusterIssuer $preset.issuer "") "path" (printf "%s.issuer" $presetPath) "preview" $preview
+            "msg" (printf "%s: TLS is enabled but neither %s.tls.clusterIssuer nor preset %q sets an issuer" $where $where $presetName)) -}}
     {{- end -}}
     {{- $traefik := $e.traefik | default dict -}}
     {{- if not (hasKey $traefik "httpsRedirect") -}}
@@ -114,18 +120,19 @@ ju-common.ingress.presetValue).
 {{- end }}
 
 {{/*
-A value an ingress needs from its preset (baseSettings). Returns .value if set.
-Otherwise fails with .msg -- or, when global.baseSettings.preview is on, returns
-a placeholder naming the missing value, so a render without the central values
-still shows what would go there. The placeholder is not a valid hostname or
-issuer: should it ever reach a cluster, the API server rejects it.
-Call with a dict: "value" "field" "preset" "preview" "msg".
+A value an ingress or httpRoute needs from its preset (baseSettings). Returns
+.value if set. Otherwise fails with .msg -- or, when global.baseSettings.preview
+is on, returns a placeholder <preview:PATH> naming where the value should come
+from, so a render without the central values still shows what would go there.
+The placeholder is not a valid hostname, issuer or name: should it ever reach a
+cluster, the API server rejects it.
+Call with a dict: "value" "path" "preview" "msg".
 */}}
-{{- define "ju-common.ingress.presetValue" -}}
+{{- define "ju-common.presetValue" -}}
 {{- if .value -}}
 {{ .value }}
 {{- else if .preview -}}
-<preview:global.baseSettings.ingress.presets.{{ .preset }}.{{ .field }}>
+<preview:{{ .path }}>
 {{- else -}}
 {{ fail .msg }}
 {{- end -}}

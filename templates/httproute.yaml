@@ -1,0 +1,29 @@
+{{- /*
+  One HTTPRoute per entry of ju-common.httpRoute.entries: `httpRoute` (the
+  simple form, <fullname>-internal) or each `httpRoutes.<key>`
+  (<fullname>-<key>). All host, preset and validation logic lives in that
+  helper; this only prints.
+*/ -}}
+{{- range $e := (include "ju-common.httpRoute.entries" . | fromYaml).entries }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $e.name }}
+  labels:
+    {{- include "ju-common.labels" $ | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $e.gateway.name | quote }}
+      namespace: {{ $e.gateway.namespace | quote }}
+      sectionName: {{ $e.gateway.sectionName | quote }}
+  hostnames:
+    - {{ $e.host | quote }}
+  rules:
+    - matches:
+        - path:
+            value: {{ $e.path | quote }}
+      backendRefs:
+        - name: {{ $e.serviceName }}
+          port: {{ $e.servicePort }}
+{{- end }}

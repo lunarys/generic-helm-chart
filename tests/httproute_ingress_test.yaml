@@ -1,0 +1,36 @@
+suite: HTTPRoute next to Ingress
+
+templates:
+  - templates/httproute.yaml
+  - templates/ingress.yaml
+
+tests:
+  # Nothing compares Ingress and HTTPRoute hosts: both render, a duplicate is
+  # left to Traefik.
+  - it: ingress and httpRoute render independently, without a host check
+    set:
+      service.port: 8080
+      httpRoute.subdomain: app
+      ingress.host: app.in.example.test
+      global.baseSettings:
+        httpRoute:
+          defaultPreset: internal
+          presets:
+            internal:
+              suffix: in.example.test
+              gateway:
+                name: internal-gateway
+                namespace: gateways
+                sectionName: websecure
+        ingress:
+          defaultPreset: internal
+          presets:
+            internal:
+              issuer: internal-issuer
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: templates/httproute.yaml
+      - hasDocuments:
+          count: 1
+        template: templates/ingress.yaml

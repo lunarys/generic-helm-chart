@@ -178,10 +178,42 @@ tests:
       - failedTemplate:
           errorPattern: "ingress: set either host .* or subdomain, not both"
 
-  - it: fails when there is no host at all
+  - it: renders nothing when the simple form sets no host
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders nothing when the simple form sets fields but no host
+    set:
+      ingress.preset: external
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: enabled false wins over a subdomain
+    set:
+      ingress.enabled: false
+      ingress.subdomain: app
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails when enabled is true and there is no host
+    set:
+      ingress.enabled: true
     asserts:
       - failedTemplate:
           errorPattern: "ingress: no host. Set ingress.subdomain"
+
+  - it: renders from host alone, without enabled
+    set:
+      ingress.host: app.example.org
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].host
+          value: app.example.org
 
   - it: fails when no preset can be resolved
     set:
@@ -295,6 +327,7 @@ tests:
   - it: preview still fails when there is no host
     set:
       global.baseSettings.preview: true
+      ingress.enabled: true
     asserts:
       - failedTemplate:
           errorPattern: "ingress: no host"

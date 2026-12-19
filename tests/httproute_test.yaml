@@ -1,0 +1,352 @@
+suite: HTTPRoute rendering
+
+templates:
+  - templates/httproute.yaml
+
+# A neutral preset set, standing in for what the central (overlay) values
+# provide in a real deployment.
+set:
+  service:
+    name: "my-backend"
+    port: 8080
+  global:
+    baseSettings:
+      httpRoute:
+        defaultPreset: internal
+        presets:
+          internal:
+            suffix: in.example.test
+            gateway:
+              name: internal-gateway
+              namespace: gateways
+              sectionName: websecure
+          external:
+            suffix: example.test
+            gateway:
+              name: external-gateway
+              namespace: edge
+              sectionName: https
+          nosuffix:
+            gateway:
+              name: internal-gateway
+              namespace: gateways
+              sectionName: websecure
+          nogateway:
+            suffix: in.example.test
+
+tests:
+  # --- simple form (httpRoute) -----------------------------------------------
+
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders the simple form from subdomain and the default preset
+    set:
+      httpRoute.subdomain: app
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: HTTPRoute
+      - isAPIVersion:
+          of: gateway.networking.k8s.io/v1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-internal
+      - equal:
+          path: spec.parentRefs
+          value:
+            - name: internal-gateway
+              namespace: gateways
+              sectionName: websecure
+      - equal:
+          path: spec.hostnames
+          value:
+            - app.in.example.test
+      - equal:
+          path: spec.rules
+          value:
+            - matches:
+                - path:
+                    value: /
+              backendRefs:
+                - name: my-backend
+                  port: 8080
+
+  - it: an explicit preset wins over defaultPreset
+    set:
+      httpRoute.subdomain: app
+      httpRoute.preset: external
+    asserts:
+      - equal:
+          path: spec.hostnames
+          value:
+            - app.example.test
+      - equal:
+          path: spec.parentRefs
+          value:
+            - name: external-gateway
+              namespace: edge
+              sectionName: https
+
+  - it: renders from host alone
+    set:
+      httpRoute.host: other.in.example.test
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.hostnames
+          value:
+            - other.in.example.test
+
+  - it: takes path and servicePort from the entry
+    set:
+      httpRoute.subdomain: app
+      httpRoute.path: /api
+      httpRoute.servicePort: 9090
+    asserts:
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /api
+      - equal:
+          path: spec.rules[0].backendRefs[0].port
+          value: 9090
+
+  - it: renders nothing when the simple form sets fields but no host
+    set:
+      httpRoute.preset: external
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: enabled false wins over a subdomain
+    set:
+      httpRoute.enabled: false
+      httpRoute.subdomain: app
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: fails when enabled is true and there is no host
+    set:
+      httpRoute.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute: no host. Set httpRoute.subdomain"
+
+  - it: fails when both host and subdomain are set
+    set:
+      httpRoute.subdomain: app
+      httpRoute.host: app.in.example.test
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute: set either host .* or subdomain, not both"
+
+  - it: fails on an unknown preset
+    set:
+      httpRoute.subdomain: app
+      httpRoute.preset: nope
+    asserts:
+      - failedTemplate:
+          errorPattern: 'httpRoute: httpRoute preset "nope" not found'
+
+  - it: fails when no preset can be resolved
+    set:
+      httpRoute.subdomain: app
+      global.baseSettings.httpRoute.defaultPreset: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: 'httpRoute: httpRoute preset "" not found'
+
+  - it: fails when the preset has no suffix
+    set:
+      httpRoute.subdomain: app
+      httpRoute.preset: nosuffix
+    asserts:
+      - failedTemplate:
+          errorPattern: 'httpRoute preset "nosuffix" has no suffix'
+
+  - it: fails when the preset has no gateway
+    set:
+      httpRoute.subdomain: app
+      httpRoute.preset: nogateway
+    asserts:
+      - failedTemplate:
+          errorPattern: 'httpRoute preset "nogateway" has no gateway.name'
+
+  - it: a host does not need the preset's suffix
+    set:
+      httpRoute.host: app.in.example.test
+      httpRoute.preset: nosuffix
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  # --- preview ---------------------------------------------------------------
+
+  - it: preview renders placeholders for missing presets
+    set:
+      httpRoute.subdomain: app
+      global.baseSettings.preview: true
+      global.baseSettings.httpRoute.defaultPreset: ""
+    asserts:
+      - equal:
+          path: spec.hostnames[0]
+          value: app.<preview:global.baseSettings.httpRoute.presets.[defaultPreset].suffix>
+      - equal:
+          path: spec.parentRefs[0].name
+          value: <preview:global.baseSettings.httpRoute.presets.[defaultPreset].gateway.name>
+      - equal:
+          path: spec.parentRefs[0].namespace
+          value: <preview:global.baseSettings.httpRoute.presets.[defaultPreset].gateway.namespace>
+      - equal:
+          path: spec.parentRefs[0].sectionName
+          value: <preview:global.baseSettings.httpRoute.presets.[defaultPreset].gateway.sectionName>
+
+  - it: preview names the preset in placeholders
+    set:
+      httpRoute.subdomain: app
+      httpRoute.preset: nosuffix
+      global.baseSettings.preview: true
+    asserts:
+      - equal:
+          path: spec.hostnames[0]
+          value: app.<preview:global.baseSettings.httpRoute.presets.nosuffix.suffix>
+      - equal:
+          path: spec.parentRefs[0].name
+          value: internal-gateway
+
+  - it: preview still fails when there is no host
+    set:
+      httpRoute.enabled: true
+      global.baseSettings.preview: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute: no host"
+
+  - it: preview still fails when both forms are used
+    set:
+      global.baseSettings.preview: true
+      httpRoute.subdomain: app
+      httpRoutes:
+        other:
+          subdomain: other
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute and httpRoutes are both set"
+
+  # --- map form (httpRoutes) -------------------------------------------------
+
+  - it: renders one route per entry, named by key
+    set:
+      httpRoutes:
+        web:
+          subdomain: web
+        api:
+          subdomain: api
+          preset: external
+          path: /api
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-api
+        documentIndex: 0
+      - equal:
+          path: spec.hostnames[0]
+          value: api.example.test
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-web
+        documentIndex: 1
+      - equal:
+          path: spec.hostnames[0]
+          value: web.in.example.test
+        documentIndex: 1
+
+  - it: fails when both forms are used
+    set:
+      httpRoute.subdomain: app
+      httpRoutes:
+        other:
+          subdomain: other
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoute and httpRoutes are both set"
+
+  - it: with httpRoutes, an httpRoute block without host/subdomain/preset is ignored
+    set:
+      httpRoute.path: /ignored
+      httpRoutes:
+        web:
+          subdomain: web
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.rules[0].matches[0].path.value
+          value: /
+
+  - it: fails when an entry has no host
+    set:
+      httpRoutes:
+        web: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoutes.web: no host"
+
+  - it: fails when an entry sets fields but no host
+    set:
+      httpRoutes:
+        web:
+          preset: external
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoutes.web: no host"
+
+  - it: fails when an entry is not a map
+    set:
+      httpRoutes:
+        host: app.example.test
+    asserts:
+      - failedTemplate:
+          errorPattern: "httpRoutes.host must be a map of httpRoute settings"
+
+  - it: an entry with enabled false is skipped
+    set:
+      httpRoutes:
+        web:
+          subdomain: web
+        off:
+          enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-web
+
+  - it: a null entry is removed
+    set:
+      httpRoutes:
+        web:
+          subdomain: web
+        gone: null
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: an entry with enabled null counts as unset and renders
+    set:
+      httpRoutes:
+        web:
+          enabled: null
+          subdomain: web
+    asserts:
+      - hasDocuments:
+          count: 1

@@ -142,9 +142,11 @@ containerSecurityContextPreset:
 # ingresses, or another name, use `ingresses` instead: once that has entries,
 # this block is ignored, and setting host/subdomain/preset here fails.
 ingress:
-  # -- Render this ingress.
-  enabled: true
-
+  # -- (bool) Render this ingress. Unset (null), it renders when `subdomain` or
+  # `host` is set. `false` switches a configured ingress off (e.g. in one
+  # environment); `true` makes a missing host fail the render.
+  # @default -- unset: on when `subdomain` or `host` is set
+  enabled: null
   # -- Host as <subdomain>.<preset suffix>. No default: set this, or `host`.
   subdomain: ""
   # -- Full FQDN escape hatch, for hosts outside every preset's suffix.
@@ -189,8 +191,9 @@ ingress:
 # -- Several ingresses, keyed by name; each renders as <fullname>-<key> with
 # certificate secret <fullname>-<key>-cert. Replaces `ingress` entirely: use
 # one form or the other. Every entry takes the same keys as `ingress` above,
-# with the same defaults (`enabled` included); nothing is shared between
-# entries, and the key does not pick the preset. `null` removes an entry.
+# with the same defaults; nothing is shared between entries, and the key does
+# not pick the preset. An entry renders unless it sets `enabled: false`, so an
+# entry without subdomain/host fails. `null` removes an entry.
 #
 #   ingresses:
 #     internal:              # <fullname>-internal, as with `ingress`
@@ -199,6 +202,51 @@ ingress:
 #       preset: external
 #       subdomain: myapp
 ingresses: {}
+
+# -- A single Gateway API HTTPRoute, rendered as <fullname>-internal. Shorthand
+# for `httpRoutes.internal`. For several routes, or another name, use
+# `httpRoutes` instead: once that has entries, this block is ignored, and
+# setting host/subdomain/preset here fails.
+#
+# The route attaches to the Gateway its preset names
+# (global.baseSettings.httpRoute.presets.<name>.gateway) and points at this
+# release's Service. No middlewares, annotations or TLS: the shared middlewares
+# apply through the Traefik entrypoints, and the Gateway holds the certificate
+# and the HTTP->HTTPS redirect.
+httpRoute:
+  # -- (bool) Render this route. Unset (null), it renders when `subdomain` or
+  # `host` is set. `false` switches a configured route off (e.g. in one
+  # environment); `true` makes a missing host fail the render.
+  # @default -- unset: on when `subdomain` or `host` is set
+  enabled: null
+  # -- Host as <subdomain>.<preset suffix>. No default: set this, or `host`.
+  subdomain: ""
+  # -- Full FQDN instead of `subdomain`. Mutually exclusive with it. The
+  # Gateway's listener only accepts hosts matching its *.<suffix>.
+  host: ""
+  # -- Preset to use (see global.baseSettings.httpRoute.presets).
+  # @default -- global.baseSettings.httpRoute.defaultPreset
+  preset: ""
+  # -- Path prefix the route matches.
+  path: /
+  # -- Possibility to overwrite the destination service port.
+  # @default -- The port of the default service.
+  servicePort: ""
+
+# -- Several HTTPRoutes, keyed by name; each renders as <fullname>-<key>.
+# Replaces `httpRoute` entirely: use one form or the other. Every entry takes
+# the same keys as `httpRoute` above, with the same defaults; nothing is shared
+# between entries, and the key does not pick the preset. An entry renders
+# unless it sets `enabled: false`, so an entry without subdomain/host fails.
+# `null` removes an entry.
+#
+#   httpRoutes:
+#     internal:              # <fullname>-internal, as with `httpRoute`
+#       subdomain: myapp
+#     external:
+#       preset: external
+#       subdomain: myapp
+httpRoutes: {}
 
 
 # -- definition for the deployed kubernetes service
